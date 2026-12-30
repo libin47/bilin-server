@@ -1,0 +1,57 @@
+{
+	admin off
+	auto_https off
+}
+
+# 开发环境：图片站（与生产一致的路径重写规则）
+# bind 0.0.0.0：显式监听所有网卡，局域网设备可直接访问图片
+:8081 {
+	bind 0.0.0.0
+	root * "D:/守望者的麦田/mx-space/bilin/images"
+	encode zstd gzip
+	header Cache-Control "public, max-age=31536000, immutable"
+	header Access-Control-Allow-Origin "*"
+
+	@t200 path_regexp t200 ^/t/200/([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]+)\.webp$
+	rewrite @t200 /{re.t200.1}/{re.t200.2}/{re.t200.1}{re.t200.2}{re.t200.3}_200.webp
+
+	@t400 path_regexp t400 ^/t/400/([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]+)\.webp$
+	rewrite @t400 /{re.t400.1}/{re.t400.2}/{re.t400.1}{re.t400.2}{re.t400.3}_400.webp
+
+	@orig path_regexp orig ^/([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]+)\.(\w+)$
+	rewrite @orig /{re.orig.1}/{re.orig.2}/{re.orig.1}{re.orig.2}{re.orig.3}.{re.orig.4}
+
+	file_server
+}
+
+# 开发环境：前端构建产物（sitemap/robots 由 Flask 生成）
+:8082 {
+	bind 0.0.0.0
+	handle /sitemap.xml {
+		reverse_proxy 127.0.0.1:5000
+	}
+
+	handle /robots.txt {
+		reverse_proxy 127.0.0.1:5000
+	}
+
+	handle {
+		root * "D:/守望者的麦田/mx-space/bilin/bilin-frontend/build/client"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# 开发环境：管理端构建产物
+:8083 {
+	bind 0.0.0.0
+	root * "D:/守望者的麦田/mx-space/bilin/bilin-admin/dist"
+	try_files {path} /index.html
+	file_server
+}
+
+# 开发环境：API（可选，便于同域调试）
+:8084 {
+	bind 0.0.0.0
+	reverse_proxy 127.0.0.1:5000
+}
