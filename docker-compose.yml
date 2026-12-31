@@ -16,7 +16,7 @@ x-app: &app
     DATABASE_URL: sqlite:////app/instance/bilin.db
     IMAGE_ROOT: /data/images
     BACKUP_DIR: /app/instance/backups
-    LOG_DIR: /app/instance/logs
+    LOG_DIR: /app/logs
     REDIS_URL: redis://redis:6379/1
     CELERY_BROKER_URL: redis://redis:6379/1
     CELERY_TASK_ALWAYS_EAGER: "false"
@@ -29,7 +29,7 @@ services:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
-      - /srv/bilin/redis:/data
+      - /home/bilin/BilinSpace/redis:/data
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -41,8 +41,9 @@ services:
     <<: *app
     command: ["flask", "--app", "wsgi:app", "init-system"]
     volumes:
-      - /srv/bilin/instance:/app/instance
-      - /srv/bilin/images:/data/images
+      - /home/bilin/BilinSpace/database:/app/instance
+      - /home/bilin/BilinSpace/images:/data/images
+      - /home/bilin/BilinSpace/logs:/app/logs
     depends_on:
       redis:
         condition: service_healthy
@@ -54,8 +55,9 @@ services:
     ports:
       - "127.0.0.1:5000:5000"
     volumes:
-      - /srv/bilin/instance:/app/instance
-      - /srv/bilin/images:/data/images
+      - /home/bilin/BilinSpace/database:/app/instance
+      - /home/bilin/BilinSpace/images:/data/images
+      - /home/bilin/BilinSpace/logs:/app/logs
     depends_on:
       init:
         condition: service_completed_successfully
@@ -86,8 +88,9 @@ services:
         "--concurrency=1",
       ]
     volumes:
-      - /srv/bilin/instance:/app/instance
-      - /srv/bilin/images:/data/images
+      - /home/bilin/BilinSpace/database:/app/instance
+      - /home/bilin/BilinSpace/images:/data/images
+      - /home/bilin/BilinSpace/logs:/app/logs
     depends_on:
       init:
         condition: service_completed_successfully
@@ -106,7 +109,8 @@ services:
         "--schedule=/app/instance/celerybeat-schedule",
       ]
     volumes:
-      - /srv/bilin/instance:/app/instance
+      - /home/bilin/BilinSpace/database:/app/instance
+      - /home/bilin/BilinSpace/logs:/app/logs
     depends_on:
       init:
         condition: service_completed_successfully

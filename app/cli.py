@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import click
 from flask import current_app
 from flask_migrate import upgrade
 
+from app.config import PROJECT_DIR
 from app.extensions import db
 from app.models.album import Album, Volume
 from app.models.setting import Setting
@@ -103,3 +106,78 @@ def register_cli(app) -> None:
 
         result = restore_backup(filename)
         click.echo(f"已从备份恢复数据库：{result['restored']}")
+
+    @app.cli.command("legacy-migrate")
+    @click.option(
+        "--legacy-dir",
+        default=str(PROJECT_DIR / "示例" / "旧站数据"),
+        show_default=True,
+        help="旧站 JSON 目录",
+    )
+    @click.option(
+        "--legacy-img",
+        default=str(PROJECT_DIR / "示例" / "旧站img"),
+        show_default=True,
+        help="旧站 zimg 本地图片目录",
+    )
+    @click.option(
+        "--album-out",
+        default=str(PROJECT_DIR / "示例" / "旧站图片"),
+        show_default=True,
+        help="相册图片导出目录",
+    )
+    @click.option("--dry-run", is_flag=True, help="仅校验与统计，不写数据库、不导出文件")
+    @click.option("--only", default="", help="仅处理指定模块，逗号分隔，如 notes,pages,albums")
+    @click.option("--report", default="", help="迁移报告 JSON 路径")
+    @click.option("--manifest", default="", help="迁移清单 JSON 路径")
+    def legacy_migrate(legacy_dir, legacy_img, album_out, dry_run, only, report, manifest):
+        """迁移旧站 JSON、本地图床图片与相册导出。"""
+        from app.services.legacy_migration import run_legacy_migration
+
+        modules = tuple(item.strip() for item in (only or "").split(",") if item.strip())
+        report_path = (
+            Path(report)
+            if report
+            else Path(app.instance_path) / "legacy_migration_report.json"
+        )
+        manifest_path = (
+            Path(manifest)
+            if manifest
+            else Path(app.instance_path) / "legacy_migration_manifest.json"
+        )
+        try:
+            result = run_legacy_migration(
+                legacy_dir=Path(legacy_dir),
+                legacy_img_dir=Path(legacy_img),
+                album_out=Path(album_out),
+                report_path=report_path,
+                manifest_path=manifest_path,
+                dry_run=dry_run,
+                only=modules or None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise click.ClickException(str(exc)) from exc
+
+        counts = result.get("counts", {})
+        images = result.get("images", {})
+        albums = result.get("albums", {})
+        mode = "预检" if dry_run else "迁移"
+        click.echo(
+            f"{mode}完成：分类新增 {counts.get('categories_created', 0)} / 已有 {counts.get('categories_existing', 0)}，"
+            f"随笔 {counts.get('notes_imported', 0)} 篇，博客 {counts.get('posts_imported', 0)} 篇，"
+            f"页面 {counts.get('pages_imported', 0)} 篇，评论 {counts.get('comments_imported', 0)} 条，"
+            f"说说 {counts.get('shuoshuo_imported', 0)} 条"
+        )
+        click.echo(
+            f"图片：本地索引 {images.get('local_indexed', 0)}，需用 {images.get('local_required', 0)}，"
+            f"已找到 {images.get('local_found', 0)}，本地已传 {images.get('local_uploaded', 0)}，"
+            f"外链已传 {len(images.get('external_uploaded', []))}，"
+            f"外链失败 {len(images.get('external_failed', []))}"
+        )
+        click.echo(
+            f"相册：{albums.get('albums', 0)} 个相册，{albums.get('volumes', 0)} 个卷，"
+            f"计划 {albums.get('files_planned', 0)} 张，复制 {albums.get('files_copied', 0)} 张"
+        )
+        click.echo(f"报告：{report_path}")
+        if result.get("errors"):
+            click.echo(f"存在 {len(result['errors'])} 条提示/错误，请查看报告。")

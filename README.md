@@ -98,7 +98,7 @@ bilin-server/
 ### 1. 准备宿主机目录
 
 ```bash
-mkdir -p /srv/bilin/{frontend,admin,images,instance,redis}
+mkdir -p /home/bilin/BilinSpace/{bilin-frontend,bilin-admin,images,logs,redis} /home/bilin/BilinSpace/database/backups
 ```
 
 ### 2. 配置环境变量
@@ -117,7 +117,7 @@ cp .env.example .env
 - `CORS_ORIGINS=https://wind-watcher.cn,https://www.wind-watcher.cn,https://admin.wind-watcher.cn`；
 - `IMAGE_BASE_URL=https://image.wind-watcher.cn`。
 
-Compose 会自动覆盖容器内路径与运行参数：`DATABASE_URL=sqlite:////app/instance/bilin.db`、`IMAGE_ROOT=/data/images`、`BACKUP_DIR=/app/instance/backups`、`LOG_DIR=/app/instance/logs`、`REDIS_URL=redis://redis:6379/1`、`CELERY_BROKER_URL=redis://redis:6379/1`、`CELERY_TASK_ALWAYS_EAGER=false`、`COOKIE_SECURE=true`、`DEV_EXPOSE_CODES=false`，无需手动改成容器路径。
+Compose 会自动覆盖容器内路径与运行参数：`DATABASE_URL=sqlite:////app/instance/bilin.db`、`IMAGE_ROOT=/data/images`、`BACKUP_DIR=/app/instance/backups`、`LOG_DIR=/app/logs`、`REDIS_URL=redis://redis:6379/1`、`CELERY_BROKER_URL=redis://redis:6379/1`、`CELERY_TASK_ALWAYS_EAGER=false`、`COOKIE_SECURE=true`、`DEV_EXPOSE_CODES=false`，无需手动改成容器路径；宿主机实体目录通过 volumes 映射到这些容器内路径。
 
 ### 3. 启动后端
 
@@ -134,7 +134,7 @@ Compose 服务：
 | `api` | Waitress 监听 `0.0.0.0:5000`，仅映射到宿主机 `127.0.0.1:5000` |
 | `worker` | Celery worker，默认 `--concurrency=1` |
 | `beat` | Celery beat，调度备份 / 归档 / 扫描任务 |
-| `redis` | Redis 7，AOF 持久化到 `/srv/bilin/redis` |
+| `redis` | Redis 7，AOF 持久化到 `/home/bilin/BilinSpace/redis` |
 
 验证健康检查：
 
@@ -144,7 +144,7 @@ curl http://127.0.0.1:5000/api/v1/health
 
 ### 4. 部署静态文件与 Caddy
 
-在仓库根目录构建前端与管理端，分别将 `bilin-frontend/build/client/`、`bilin-admin/dist/` 同步到 `/srv/bilin/frontend`、`/srv/bilin/admin`；将 [caddy/Caddyfile](../caddy/Caddyfile) 部署到宿主机 `/etc/caddy/Caddyfile` 并重载。完整步骤见 [caddy/README.md](../caddy/README.md)。
+在仓库根目录构建前端与管理端，分别将 `bilin-frontend/build/client/`、`bilin-admin/dist/` 同步到 `/home/bilin/BilinSpace/bilin-frontend`、`/home/bilin/BilinSpace/bilin-admin`；将 [caddy/Caddyfile](../caddy/Caddyfile) 部署到宿主机 `/etc/caddy/Caddyfile` 并重载。完整步骤见 [caddy/README.md](../caddy/README.md)。
 
 ### 5. 升级、备份与恢复
 
@@ -155,19 +155,17 @@ docker compose up -d --build
 # 查看服务状态
 docker compose ps
 
-# 数据库备份保存在 /srv/bilin/instance/backups，也可在后台「系统与备份」中操作
+# 数据库备份保存在 /home/bilin/BilinSpace/database/backups，也可在后台「系统与备份」中操作
 # 从备份恢复（需 --yes 确认）
 docker compose exec api flask --app wsgi:app restore-db <备份文件名> --yes
 ```
 
 持久化目录：
 
-- `/srv/bilin/instance`：SQLite、日志、备份、Celery beat 调度文件；
-- `/srv/bilin/images`：图床原图与缩略图；
-- `/srv/bilin/redis`：Redis AOF 数据。
-
-### 传统虚拟环境部署
-
+- `/home/bilin/BilinSpace/database`：SQLite（`bilin.db`）、备份（`backups/`）、Celery beat 调度文件，容器内映射到 `/app/instance`；
+- `/home/bilin/BilinSpace/images`：图床原图与缩略图，容器内映射到 `/data/images`；
+- `/home/bilin/BilinSpace/logs`：运行日志，容器内映射到 `/app/logs`；
+- `/home/bilin/BilinSpace/redis`：Redis AOF 数据，容器内映射到 `/data`。
 不使用 Docker 时：
 
 ```bash
@@ -248,10 +246,10 @@ python -m pytest -q
 - **图床批量替换**：只处理 `Blog.content_md` 与 `Game.review_md`，新地址固定取当前图床设置，保留旧地址后的子路径、文件名、扩展名与查询参数；先在后台预览再确认执行。
 - **时区**：后台填写的随笔创建时间按浏览器本地时区提交 ISO 时间，服务端转 UTC 存储；Celery beat 时区为 `Asia/Shanghai`。
 - **Docker 构建排除**：`.dockerignore` 排除了 `.env`、`.venv`、`instance/` 与测试文件，不要把本地数据打包进镜像。
-- **图片目录权限**：容器写入 `/srv/bilin/images` 后，宿主机 Caddy 进程需有读取权限，必要时执行 `chmod -R a+rX /srv/bilin/images`。
+- **图片目录权限**：容器写入 `/home/bilin/BilinSpace/images` 后，宿主机 Caddy 进程需有读取权限，必要时执行 `chmod -R a+rX /home/bilin/BilinSpace/images`。
 - **Redis 数据库编号**：本项目使用 Redis DB 1（`redis://redis:6379/1`），避免与同机其他项目 DB 0 冲突。
 
-## 主要环境变量
+- **图片目录权限**：容器写入 `/home/bilin/BilinSpace/images` 后，宿主机 Caddy 进程需有读取权限，必要时执行 `chmod -R a+rX /home/bilin/BilinSpace/images`。
 
 完整示例见 [.env.example](.env.example)，常用项：
 
@@ -259,10 +257,10 @@ python -m pytest -q
 | --- | --- |
 | `SECRET_KEY` / `ADMIN_SECRET_KEY` | 前台 / 后台会话签名密钥 |
 | `APP_VERSION` | API 发布版本，独立于前后台 `package.json` 版本；通过 `/api/v1/site/config` 的 `api_version` 与 `/api/v1/health` 的 `version` 暴露 |
-| `DATABASE_URL` | SQLite 地址，默认 `instance/bilin.db` |
+| `DATABASE_URL` | SQLite 地址；非 Docker 示例为 `sqlite:////home/bilin/BilinSpace/database/bilin.db`，留空时默认 `instance/bilin.db` |
 | `IMAGE_ROOT` / `IMAGE_BASE_URL` | 图片磁盘目录与公网图床域名 |
 | `CORS_ORIGINS` / `FRONTEND_ORIGIN` / `ADMIN_ORIGIN` / `COOKIE_SECURE` | 跨域与 Cookie 配置 |
-| `OWNER_EMAIL` / `OWNER_PASSWORD` / `OWNER_NICKNAME` | 初始化主人账号 |
+| `DATABASE_URL` | SQLite 地址；非 Docker 示例为 `sqlite:////home/bilin/BilinSpace/database/bilin.db`，留空时默认 `instance/bilin.db` |
 | `REDIS_URL` / `CELERY_BROKER_URL` / `CELERY_TASK_ALWAYS_EAGER` | Celery 与限流存储 |
 | `MAP_PROVIDER` / `MAP_KEY` / `REGION_LOOKUP_*` | 地图与评论归属地（后台设定优先） |
 | `IMAGE_MAX_PIXEL_COUNT` / `MAX_CONTENT_LENGTH` | 图片与请求体大小限制 |

@@ -30,7 +30,7 @@ COPY migrations ./migrations
 COPY data/geo ./data/geo
 COPY wsgi.py ./
 
-RUN mkdir -p /app/instance /data/images
+RUN mkdir -p /app/instance /app/logs /data/images
 
 EXPOSE 5000
 

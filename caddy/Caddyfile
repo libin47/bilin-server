@@ -1,6 +1,6 @@
-# 图片站：Flask 只负责写入，Caddy 直接读盘提供访问
+# 图片站：Flask 只负责写入，Caddy 直接读盘提供访问 
 image.wind-watcher.cn {
-	root * /srv/bilin/images
+	root * /home/bilin/BilinSpace/images
 	encode zstd gzip
 	header Cache-Control "public, max-age=31536000, immutable"
 	header Access-Control-Allow-Origin "*"
@@ -36,7 +36,7 @@ wind-watcher.cn, www.wind-watcher.cn {
 	}
 
 	handle {
-		root * /srv/bilin/frontend
+		root * /home/bilin/BilinSpace/bilin-frontend
 		encode zstd gzip
 		try_files {path} /index.html
 		file_server
@@ -49,7 +49,7 @@ admin.wind-watcher.cn {
 	}
 
 	handle {
-		root * /srv/bilin/admin
+		root * /home/bilin/BilinSpace/bilin-admin
 		encode zstd gzip
 		try_files {path} /index.html
 		file_server

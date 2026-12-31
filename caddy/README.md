@@ -8,10 +8,10 @@
 
 | 站点 | 作用 |
 | --- | --- |
-| `image.wind-watcher.cn` | 直接读取 `/srv/bilin/images` 提供原图与缩略图，长缓存；不经过 Flask |
+| `image.wind-watcher.cn` | 直接读取 `/home/bilin/BilinSpace/images` 提供原图与缩略图，长缓存；不经过 Flask |
 | `server.wind-watcher.cn` | 反向代理到 `127.0.0.1:5000`（API、接口文档、后台接口） |
-| `wind-watcher.cn` / `www.wind-watcher.cn` | `/api/*`、`/sitemap.xml`、`/robots.txt` 反代到 Flask，其余由 `/srv/bilin/frontend` 提供并回退 `/index.html` |
-| `admin.wind-watcher.cn` | `/api/*` 反代到 Flask，其余由 `/srv/bilin/admin` 提供管理端静态资源并回退 `/index.html` |
+| `wind-watcher.cn` / `www.wind-watcher.cn` | `/api/*`、`/sitemap.xml`、`/robots.txt` 反代到 Flask，其余由 `/home/bilin/BilinSpace/bilin-frontend` 提供并回退 `/index.html` |
+| `admin.wind-watcher.cn` | `/api/*` 反代到 Flask，其余由 `/home/bilin/BilinSpace/bilin-admin` 提供管理端静态资源并回退 `/index.html` |
 
 图片站保留了 `Access-Control-Allow-Origin: *`，交互点图片的 alpha 通道命中检测需要读取跨域图片像素，部署时不要删除该响应头。
 
@@ -39,15 +39,14 @@
 ### 生产目录约定
 
 ```text
-/srv/bilin/
-├─ frontend/   # bilin-frontend/build/client 的内容
-├─ admin/      # bilin-admin/dist 的内容
-├─ images/     # 后端容器挂载的图床目录（Caddy 直接读取）
-├─ instance/   # 后端容器挂载的 SQLite、日志与备份
-└─ redis/      # Redis AOF 持久化目录
+/home/bilin/BilinSpace/
+├─ bilin-frontend/   # bilin-frontend/build/client 的内容
+├─ bilin-admin/      # bilin-admin/dist 的内容
+├─ images/           # 后端容器挂载的图床目录（Caddy 直接读取）
+├─ database/         # SQLite（bilin.db）、backups/ 与 Celery beat 调度文件
+├─ logs/             # 后端容器日志
+└─ redis/            # Redis AOF 持久化目录
 ```
-
-后端通过 [docker-compose.yml](../bilin-server/docker-compose.yml) 运行，Waitress 只绑定 `127.0.0.1:5000` 供宿主机 Caddy 反代；前端与管理端静态文件由 Caddy 直接托管。
 
 ## 使用方式
 
@@ -79,26 +78,26 @@ cd caddy
 1. 准备生产目录与静态文件：
 
 ```bash
-mkdir -p /srv/bilin/{frontend,admin,images,instance,redis}
+mkdir -p /home/bilin/BilinSpace/{bilin-frontend,bilin-admin,images,logs,redis} /home/bilin/BilinSpace/database/backups
 
 # 前台构建（Linux / macOS 示例）
-cd bilin-frontend
+mkdir -p /home/bilin/BilinSpace/{bilin-frontend,bilin-admin,images,logs,redis} /home/bilin/BilinSpace/database/backups
 VITE_API_BASE_URL=https://server.wind-watcher.cn npm ci
 VITE_API_BASE_URL=https://server.wind-watcher.cn npm run build
-cp -r build/client/. /srv/bilin/frontend/
+cp -r build/client/. /home/bilin/BilinSpace/bilin-frontend/
 
 # 管理端构建
-cd ../bilin-admin
+cp -r build/client/. /home/bilin/BilinSpace/bilin-frontend/
 VITE_API_BASE_URL=https://server.wind-watcher.cn \
 VITE_FRONTEND_URL=https://wind-watcher.cn \
 npm ci
 VITE_API_BASE_URL=https://server.wind-watcher.cn \
 VITE_FRONTEND_URL=https://wind-watcher.cn \
 npm run build
-cp -r dist/. /srv/bilin/admin/
+cp -r dist/. /home/bilin/BilinSpace/bilin-admin/
 ```
 
-2. 在 `bilin-server` 目录复制 `.env.example` 为 `.env` 并填写生产配置，然后启动后端：
+cp -r dist/. /home/bilin/BilinSpace/bilin-admin/
 
 ```bash
 cd ../bilin-server
@@ -124,4 +123,4 @@ Windows 也可直接使用仓库内二进制前台运行：
 ./caddy.exe run --config Caddyfile
 ```
 
-5. 图片目录需允许后端容器写入（`IMAGE_ROOT=/data/images`）且 Caddy 进程可读，必要时执行 `chmod -R a+rX /srv/bilin/images /srv/bilin/frontend /srv/bilin/admin`；同时确保后端 `.env` 中 `IMAGE_BASE_URL=https://image.wind-watcher.cn`、`CORS_ORIGINS` 等域名配置与 Caddy 站点一致。
+5. 图片目录需允许后端容器写入（`IMAGE_ROOT=/data/images`）且 Caddy 进程可读，必要时执行 `chmod -R a+rX /home/bilin/BilinSpace/images /home/bilin/BilinSpace/bilin-frontend /home/bilin/BilinSpace/bilin-admin`；同时确保后端 `.env` 中 `IMAGE_BASE_URL=https://image.wind-watcher.cn`、`CORS_ORIGINS` 等域名配置与 Caddy 站点一致。
