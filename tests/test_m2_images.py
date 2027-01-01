@@ -73,6 +73,57 @@ def test_upload_deduplicates_and_makes_thumbnails(app, client):
     assert thumb_path(root, payload_one["hash"], 400).exists()
 
 
+def test_upload_applies_exif_orientation_to_metadata_and_thumbnails(app, client):
+    admin_login(client)
+    exif = PILImage.Exif()
+    exif[274] = 6
+    buffer = io.BytesIO()
+    PILImage.new("RGB", (800, 400), (10, 20, 30)).save(buffer, "JPEG", exif=exif)
+    data = buffer.getvalue()
+
+    response = upload(client, data)
+    assert response.status_code == 200
+    payload = response.get_json()["data"]
+
+    with app.app_context():
+        row = Image.query.filter_by(hash=payload["hash"]).first()
+        assert row is not None
+        assert (row.width, row.height) == (400, 800)
+
+    root = Path(app.config["IMAGE_ROOT"])
+    with PILImage.open(thumb_path(root, payload["hash"], 200)) as thumb:
+        assert thumb.size == (100, 200)
+
+
+def test_repair_image_orientation_fixes_legacy_record(app, client):
+    from app.services.images import repair_image_orientation
+
+    admin_login(client)
+    exif = PILImage.Exif()
+    exif[274] = 6
+    buffer = io.BytesIO()
+    PILImage.new("RGB", (800, 400), (40, 50, 60)).save(buffer, "JPEG", exif=exif)
+    response = upload(client, buffer.getvalue())
+    assert response.status_code == 200
+    digest = response.get_json()["data"]["hash"]
+
+    with app.app_context():
+        row = Image.query.filter_by(hash=digest).first()
+        row.width = 800
+        row.height = 400
+        db.session.commit()
+
+    with app.app_context():
+        result = repair_image_orientation()
+        assert any(item["hash"] == digest for item in result["fixed"])
+        row = Image.query.filter_by(hash=digest).first()
+        assert (row.width, row.height) == (400, 800)
+
+    root = Path(app.config["IMAGE_ROOT"])
+    with PILImage.open(thumb_path(root, digest, 200)) as thumb:
+        assert thumb.size == (100, 200)
+
+
 def test_avatar_archives_into_guest_avatar_volume(app, client, guest):
     email, _ = guest
     with app.app_context():

@@ -351,13 +351,25 @@ def analyze_image(data: bytes) -> dict:
     return result
 
 
+def _oriented_size(img: PILImage.Image) -> tuple[int, int]:
+    """返回按 EXIF Orientation 旋转后的显示宽高（5~8 表示宽高互换）。"""
+    width, height = img.size
+    try:
+        orientation = img.getexif().get(274, 1)
+    except Exception:  # noqa: BLE001
+        orientation = 1
+    if orientation in (5, 6, 7, 8):
+        return height, width
+    return width, height
+
+
 def inspect_image(data: bytes) -> tuple[str, int, int]:
     try:
         with PILImage.open(io.BytesIO(data)) as probe:
             probe.verify()
         with PILImage.open(io.BytesIO(data)) as probe:
             fmt = probe.format
-            width, height = probe.size
+            width, height = _oriented_size(probe)
     except Exception as exc:  # noqa: BLE001
         raise ApiError(422, "无法识别的图片文件") from exc
     allowed = current_app.config["IMAGE_ALLOWED_FORMATS"]
@@ -384,10 +396,11 @@ def _generate_thumbnails(digest: str, ext: str) -> dict:
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
             with PILImage.open(source) as img:
-                img.thumbnail((size, size), PILImage.LANCZOS)
-                if img.mode not in ("RGB", "RGBA"):
-                    img = img.convert("RGBA")
-                img.save(target, "WEBP", quality=85, method=6)
+                oriented = ImageOps.exif_transpose(img)
+                oriented.thumbnail((size, size), PILImage.LANCZOS)
+                if oriented.mode not in ("RGB", "RGBA"):
+                    oriented = oriented.convert("RGBA")
+                oriented.save(target, "WEBP", quality=85, method=6)
             result[size] = True
         except Exception:  # noqa: BLE001
             current_app.logger.exception("缩略图生成失败: %s (%s)", digest, size)
@@ -398,6 +411,51 @@ def _generate_thumbnails(digest: str, ext: str) -> dict:
         row.has_thumb400 = result.get(400, False)
         db.session.commit()
     return result
+
+
+def repair_image_orientation() -> dict:
+    """修正已入库图片受 EXIF Orientation 影响的宽高，并重新生成缩略图。"""
+    root = current_app.config["IMAGE_ROOT"]
+    rows = Image.query.all()
+    fixed: list[dict] = []
+    missing: list[str] = []
+    regenerate: list[tuple[str, str]] = []
+    for row in rows:
+        source = original_path(root, row.hash, row.ext)
+        if not source.exists():
+            missing.append(row.hash)
+            continue
+        try:
+            with PILImage.open(source) as probe:
+                width, height = _oriented_size(probe)
+                try:
+                    orientation = probe.getexif().get(274, 1)
+                except Exception:  # noqa: BLE001
+                    orientation = 1
+        except Exception:  # noqa: BLE001
+            missing.append(row.hash)
+            continue
+        if row.width != width or row.height != height:
+            fixed.append(
+                {
+                    "hash": row.hash,
+                    "from": [row.width, row.height],
+                    "to": [width, height],
+                }
+            )
+            row.width = width
+            row.height = height
+        if orientation in (5, 6, 7, 8):
+            regenerate.append((row.hash, row.ext))
+    db.session.commit()
+    for digest, ext in regenerate:
+        generate_thumbnails(digest, ext)
+    return {
+        "checked": len(rows),
+        "fixed": fixed,
+        "thumbnails_regenerated": len(regenerate),
+        "missing_files": missing,
+    }
 
 
 def queue_thumbnails(digest: str, ext: str) -> None:

@@ -107,6 +107,24 @@ def register_cli(app) -> None:
         result = restore_backup(filename)
         click.echo(f"已从备份恢复数据库：{result['restored']}")
 
+    @app.cli.command("repair-images")
+    def repair_images():
+        """按 EXIF 方向修正已入库图片宽高，并重新生成受影响的缩略图。"""
+        from app.services.images import repair_image_orientation
+
+        result = repair_image_orientation()
+        click.echo(
+            f"已检查 {result['checked']} 张图片，宽高修正 {len(result['fixed'])} 张，"
+            f"缩略图重生成 {result['thumbnails_regenerated']} 张"
+        )
+        if result["missing_files"]:
+            click.echo(f"缺失原图：{len(result['missing_files'])} 张")
+        for item in result["fixed"]:
+            click.echo(
+                f"{item['hash'][:12]}… {item['from'][0]}×{item['from'][1]} -> "
+                f"{item['to'][0]}×{item['to'][1]}"
+            )
+
     @app.cli.command("legacy-migrate")
     @click.option(
         "--legacy-dir",
